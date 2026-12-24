@@ -1,0 +1,298 @@
+# Run `sh scripts/setup.sh` once first; it writes the .env read here.
+name: chatkiln
+
+x-part: &part
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-sandbox: &sandbox
+  <<: *part
+  image: ${SANDBOX_SERVER_IMAGE:-ghcr.io/anbturki/boxhatch:0.1.0-alpha.2}
+
+x-deploy: &deploy
+  <<: *part
+  image: ${DEPLOY_SERVER_IMAGE:-ghcr.io/anbturki/shipnook:0.1.0-alpha.2}
+
+x-builder: &builder
+  <<: *part
+  image: ${BUILDER_IMAGE:-chatkiln:local}
+  build: .
+
+x-starter-image: &starter-image starter=${STARTER_IMAGE:-chatkiln-starter:local}
+
+x-sandbox-limits: &sandbox-limits
+  SANDBOX_IMAGES: *starter-image
+  SANDBOX_MAX_SANDBOXES: ${SANDBOX_MAX_SANDBOXES:-10}
+  SANDBOX_MAX_MEMORY_MB: ${SANDBOX_MAX_MEMORY_MB:-3072}
+
+x-deploy-limits: &deploy-limits
+  DEPLOY_IMAGES: *starter-image
+  DEPLOY_SERVICES: ${DEPLOY_SERVICES:-}
+  DEPLOY_MAX_RUNNING:
+
+services:
+  # The chat page and its API. Holds the keys of the three servers below, and runs no app itself.
+  builder:
+    <<: *builder
+    environment:
+      LOG_LEVEL:
+      BUILDER_URL: ${BUILDER_URL:-http://chatkiln.localhost:${BUILDER_PORT:-3450}}
+      BUILDER_PREVIEW_URL: &preview-url ${BUILDER_PREVIEW_URL:-http://preview.chatkiln.localhost:${PREVIEW_PORT:-3451}}
+      BUILDER_PASSWORD: ${BUILDER_PASSWORD:?run sh scripts/setup.sh first}
+      BUILDER_API_KEY:
+      BUILDER_SESSION_DAYS:
+      BUILDER_MODELS_URL: http://models:3880
+      BUILDER_MODELS_KEY_FILE: /run/models/key
+      BUILDER_MODEL: ${MODEL_NAME:-scripted}
+      BUILDER_MAX_OUTPUT_TOKENS:
+      BUILDER_SANDBOX_URL: http://sandbox:3891
+      BUILDER_SANDBOX_KEY: ${SANDBOX_API_KEY:?run sh scripts/setup.sh first}
+      BUILDER_DEPLOY_URL: http://deploy:3930
+      BUILDER_DEPLOY_KEY: ${DEPLOY_API_KEY:?run sh scripts/setup.sh first}
+      BUILDER_DATABASES:
+      BUILDER_MAX_WORKSPACES:
+      BUILDER_WORKSPACE_MEMORY_MB:
+      BUILDER_WORKSPACE_IDLE_SECONDS:
+      BUILDER_TURN_MINUTES:
+      BUILDER_TURN_MODEL_CALLS:
+      BUILDER_TURN_TOKENS:
+      BUILDER_KEEP_VERSIONS:
+    ports:
+      - "127.0.0.1:${BUILDER_PORT:-3450}:3450"
+    volumes:
+      - data:/data
+      - models-key:/run/models:ro
+    # Longer than it takes to keep the files of a running turn.
+    stop_grace_period: 60s
+    depends_on:
+      sandbox: { condition: service_healthy }
+      deploy: { condition: service_healthy }
+      models-setup: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "node", "server/src/health.ts"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+      retries: 6
+
+  # Makes the image that apps are made, built and run in, and ends.
+  starter:
+    image: ${STARTER_IMAGE:-chatkiln-starter:local}
+    build: { context: ., dockerfile: image/Dockerfile }
+    command: ["true"]
+    network_mode: none
+
+  # Where apps are made and previewed: boxhatch.
+  sandbox:
+    <<: *sandbox
+    environment:
+      <<: *sandbox-limits
+      SANDBOX_API_KEYS: default=${SANDBOX_API_KEY}
+      SANDBOX_SIGNING_SECRET: ${SANDBOX_SIGNING_SECRET:?run sh scripts/setup.sh first}
+      SANDBOX_PREVIEW_URL: *preview-url
+    ports:
+      - "127.0.0.1:${PREVIEW_PORT:-3451}:3892"
+    volumes:
+      - sandbox-driver:/run/driver
+      - sandbox-gate:/run/gate
+    depends_on:
+      sandbox-driver: { condition: service_healthy }
+      sandbox-gate: { condition: service_healthy }
+    healthcheck: &health
+      test: ["CMD", "node", "server/src/health.ts", "server"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+      retries: 6
+
+  # Has the Docker socket, which is root on this host. It has no network.
+  sandbox-driver:
+    <<: *sandbox
+    command: ["node", "server/src/driver/main.ts"]
+    user: "0:0"
+    network_mode: none
+    environment:
+      <<: *sandbox-limits
+      SANDBOX_INSTALL: &install ${INSTALL:-chatkiln}
+      SANDBOX_ISOLATION: ${ISOLATION:-gvisor}
+      SANDBOX_NETWORK_POOL:
+    volumes:
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - sandbox-driver:/run/driver
+    depends_on:
+      starter: { condition: service_completed_successfully }
+      sandbox-gate: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "server/src/health.ts", "driver"]
+
+  sandbox-gate:
+    <<: *sandbox
+    command: ["node", "server/src/gate/main.ts"]
+    environment:
+      UV_THREADPOOL_SIZE: 128
+    sysctls:
+      net.ipv4.ip_forward: 0
+    labels:
+      boxhatch.role: gate
+      boxhatch.install: *install
+    networks: [sandboxes]
+    volumes:
+      - sandbox-gate:/run/gate
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "server/src/health.ts", "gate"]
+
+  # Where published apps are built and run: shipnook.
+  deploy:
+    <<: *deploy
+    environment:
+      <<: *deploy-limits
+      DEPLOY_API_KEYS: default=${DEPLOY_API_KEY}
+      DEPLOY_ENCRYPTION_KEY: ${DEPLOY_ENCRYPTION_KEY:?run sh scripts/setup.sh first}
+      DEPLOY_BASE_URL: ${DEPLOY_BASE_URL:-http://apps.localhost:${APPS_PORT:-3452}}
+      DEPLOY_IDLE_SECONDS:
+    ports:
+      - "127.0.0.1:${APPS_PORT:-3452}:3931"
+    volumes:
+      - deployments:/data
+      - deploy-driver:/run/driver
+      - deploy-gate:/run/gate
+    depends_on:
+      deploy-driver: { condition: service_healthy }
+      deploy-gate: { condition: service_healthy }
+    healthcheck: *health
+
+  # Has the Docker socket, which is root on this host. It has no network.
+  deploy-driver:
+    <<: *deploy
+    command: ["node", "server/src/driver/main.ts"]
+    user: "0:0"
+    network_mode: none
+    environment:
+      <<: *deploy-limits
+      DEPLOY_INSTALL: *install
+      DEPLOY_ISOLATION: ${ISOLATION:-gvisor}
+      DEPLOY_NETWORK_POOL:
+      DEPLOY_APP_MEMORY_MB:
+      DEPLOY_BUILD_MEMORY_MB:
+    volumes:
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - deploy-driver:/run/driver
+    depends_on:
+      starter: { condition: service_completed_successfully }
+      deploy-gate: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "server/src/health.ts", "driver"]
+
+  deploy-gate:
+    <<: *deploy
+    command: ["node", "server/src/gate/main.ts"]
+    environment:
+      <<: *deploy-limits
+      DEPLOY_DENIED_ADDRESSES:
+      UV_THREADPOOL_SIZE: 128
+    sysctls:
+      net.ipv4.ip_forward: 0
+      net.ipv4.ip_unprivileged_port_start: 0
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    labels:
+      shipnook.role: gate
+      shipnook.install: *install
+    networks: [apps]
+    volumes:
+      - deploy-gate:/run/gate
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "server/src/health.ts", "gate"]
+
+  # The way to a model: modelwicket. It alone keeps the provider's key, and counts what is spent.
+  models:
+    image: ${MODELS_SERVER_IMAGE:-ghcr.io/anbturki/modelwicket:0.1.0-alpha.2}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    environment:
+      MODELS_DATABASE_URL: postgres://models:${MODELS_DB_PASSWORD}@models-db:5432/models
+      MODELS_DATABASE_PLAINTEXT_HOSTS: models-db
+      MODELS_ADMIN_KEY: ${MODELS_ADMIN_KEY:?run sh scripts/setup.sh first}
+      MODELS_ENCRYPTION_KEY: ${MODELS_ENCRYPTION_KEY:?run sh scripts/setup.sh first}
+      MODELS_PRIVATE_ORIGINS: ${MODELS_PRIVATE_ORIGINS:-http://scripted-model:9000}
+    networks: [default, models-db]
+    stop_grace_period: 35s
+    depends_on:
+      models-db: { condition: service_healthy }
+
+  models-db:
+    image: postgres:18-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run sh scripts/setup.sh first}
+      MODELS_DB_PASSWORD: ${MODELS_DB_PASSWORD:?run sh scripts/setup.sh first}
+    networks: [models-db]
+    volumes:
+      - models-data:/var/lib/postgresql
+      - ./deploy/models.sql:/docker-entrypoint-initdb.d/models.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Tells the gateway about the model in .env, makes the builder's own key, and ends.
+  models-setup:
+    <<: *builder
+    restart: "no"
+    command: ["node", "server/src/setup-models.ts"]
+    environment:
+      BUILDER_MODELS_URL: http://models:3880
+      BUILDER_MODELS_KEY_FILE: /run/models/key
+      BUILDER_MAX_OUTPUT_TOKENS:
+      MODELS_ADMIN_KEY: ${MODELS_ADMIN_KEY}
+      MODEL_NAME:
+      MODEL_PROVIDER:
+      MODEL_PROVIDER_URL:
+      MODEL_PROVIDER_KEY:
+      MODEL_MONTHLY_USD:
+      SCRIPTED_MODEL_URL: http://scripted-model:9000/v1
+    volumes:
+      - models-key:/run/models
+    depends_on:
+      models: { condition: service_healthy }
+
+  # Follows a fixed script instead of a model, so a first try needs no account.
+  scripted-model:
+    <<: *builder
+    profiles: [scripted]
+    command: ["node", "examples/scripted-model.ts"]
+    volumes:
+      - ./examples/scripted-model.ts:/app/examples/scripted-model.ts:ro
+
+networks:
+  default:
+  models-db:
+    internal: true
+  sandboxes:
+  apps:
+
+volumes:
+  data:
+  models-key:
+  models-data:
+  deployments:
+  sandbox-driver:
+  sandbox-gate:
+  deploy-driver:
+  deploy-gate:

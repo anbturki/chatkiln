@@ -1,0 +1,16 @@
+{
+  "name": "chatkiln-server",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "dependencies": {
+    "boxhatch": "0.1.0-alpha.2",
+    "chatkiln": "workspace:*",
+    "modelwicket": "0.1.0-alpha.2",
+    "pgorchard": "0.1.0-alpha.2",
+    "pino": "10.4.0",
+    "shipnook": "0.1.0-alpha.2",
+    "tar": "8.1.12",
+    "zod": "4.6.7"
+  }
+}

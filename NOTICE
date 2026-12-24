@@ -1,0 +1,23 @@
+chatkiln
+Copyright 2026 The chatkiln authors
+
+The texts of the licenses below are in THIRD_PARTY_LICENSES (the server, the
+page and the client) and image/THIRD_PARTY_LICENSES (the starter image, and
+so the apps made from it). Both files are also in the images.
+
+The starter app that every app begins as includes:
+
+- Next.js, Copyright Vercel, Inc., MIT license.
+- Components from shadcn/ui, Copyright shadcn, MIT license. They are copied
+  into starter/components/ui, starter/app/shadcn.css, web/src/components/ui
+  and web/src/shadcn.css.
+- Base UI, Copyright Material-UI SAS, MIT license.
+- PGlite, Copyright Electric DB Limited, Apache License 2.0. It contains
+  PostgreSQL, PostgreSQL License.
+- The fonts Geist, Geist Mono, Inter, Lora, Playfair Display and Space
+  Grotesk, each under the SIL Open Font License 1.1. The page uses Geist too.
+- lightningcss, Mozilla Public License 2.0, as an unmodified binary, and
+  caniuse-lite, data from caniuse.com, CC BY 4.0. Where to get the source, and
+  who to credit, is at the top of image/THIRD_PARTY_LICENSES.
+
+An app you publish or take with you carries these licenses along.

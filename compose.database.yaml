@@ -1,0 +1,75 @@
+# Adds a Postgres that one app can keep its rows in, and pgorchard, which tries and runs its migrations.
+# Put COMPOSE_FILE=compose.yaml:compose.database.yaml in .env to use it.
+services:
+  builder:
+    environment:
+      BUILDER_DATABASES: >-
+        [{"name": "app", "url": "http://databases:3920",
+        "key": "${DATABASES_ADMIN_KEY:?run sh scripts/setup.sh first}",
+        "appUrl": "postgres://app:${APP_DB_PASSWORD}@app-postgres:5432/app"}]
+    depends_on:
+      databases: { condition: service_healthy }
+
+  deploy:
+    environment:
+      DEPLOY_SERVICES: &services app-postgres:5432
+  deploy-driver:
+    environment:
+      DEPLOY_SERVICES: *services
+  # Published apps reach Postgres through the gate, and by no other way.
+  deploy-gate:
+    environment:
+      DEPLOY_SERVICES: *services
+    networks: [apps, app-database]
+
+  databases:
+    image: ${DATABASES_SERVER_IMAGE:-ghcr.io/anbturki/pgorchard:0.1.0-alpha.2}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    stop_grace_period: 40s
+    environment:
+      DATABASES_OWNER_URL: postgres://app_owner:${OWNER_DB_PASSWORD}@app-postgres:5432/app
+      DATABASES_MANAGER_URL: postgres://pgorchard:${MANAGER_DB_PASSWORD}@app-postgres:5432/pgorchard
+      DATABASES_LOADER_URL: postgres://pgorchard_loader:${LOADER_DB_PASSWORD}@app-postgres:5432/app
+      DATABASES_PLAINTEXT_HOSTS: app-postgres
+      DATABASES_ADMIN_KEY: ${DATABASES_ADMIN_KEY}
+    networks: [default, app-database]
+    volumes:
+      - database-backups:/backups
+    depends_on:
+      app-postgres: { condition: service_healthy }
+
+  app-postgres:
+    image: postgres:18-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+    restart: unless-stopped
+    # A change is tried here before anybody approved it.
+    command: ["postgres", "-c", "temp_file_limit=1GB"]
+    mem_limit: 1g
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?run sh scripts/setup.sh first}
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD:?run sh scripts/setup.sh first}
+      MANAGER_DB_PASSWORD: ${MANAGER_DB_PASSWORD:?run sh scripts/setup.sh first}
+      LOADER_DB_PASSWORD: ${LOADER_DB_PASSWORD:?run sh scripts/setup.sh first}
+    networks: [app-database]
+    volumes:
+      - app-data:/var/lib/postgresql
+      - ./deploy/app-database.sql:/docker-entrypoint-initdb.d/app-database.sql:ro
+    healthcheck:
+      # Over TCP: the first start answers on its socket before the database is ready to use.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+networks:
+  app-database:
+    internal: true
+
+volumes:
+  app-data:
+  database-backups:

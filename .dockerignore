@@ -1,0 +1,11 @@
+**/node_modules
+**/.next
+**/out
+**/dist
+.git
+.github
+**/.env*
+**/*.pem
+docs
+server/test
+examples

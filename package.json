@@ -1,0 +1,25 @@
+{
+  "name": "chatkiln-workspace",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "workspaces": [
+    "client",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "build:web": "bun run --cwd web build",
+    "test": "sh scripts/test.sh",
+    "licenses": "bun scripts/licenses.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@types/bun": "1.4.3",
+    "@types/node": "24.19.5",
+    "typescript": "5.9.3"
+  }
+}
