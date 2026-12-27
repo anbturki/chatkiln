@@ -34,3 +34,10 @@ docker compose up --detach --wait
 docker compose logs sandbox-driver | grep -F "\"isolation\":\"$ISOLATION\""
 docker compose logs deploy-driver | grep -F "\"isolation\":\"$ISOLATION\""
 node --test server/test/builder.test.ts
+# An install runs the published image of its version. CI has the one built here stand in for it.
+if [ -n "${CI:-}" ]; then
+  version="$(node -p 'require("./client/package.json").version')"
+  docker tag chatkiln:local "ghcr.io/anbturki/chatkiln:$version"
+  docker tag chatkiln-starter:local "ghcr.io/anbturki/chatkiln-starter:$version"
+  node --test server/test/setup.test.ts
+fi

@@ -1,6 +1,6 @@
 # Configuration
 
-Settings are read from `.env` beside `compose.yaml`. After a change, run `docker compose up -d --wait`.
+Settings are read from `.env` beside `compose.yaml`, in the folder that `npx chatkiln@next setup` made. After a change, run `npx chatkiln@next start` with that folder, or `docker compose up -d --wait` in a clone.
 
 ## The model
 
@@ -44,7 +44,7 @@ Settings are read from `.env` beside `compose.yaml`. After a change, run `docker
 | `BUILDER_URL` | `http://chatkiln.localhost:3450` |
 | `BUILDER_PREVIEW_URL` | `http://preview.chatkiln.localhost:3451`. Each preview has a name below it |
 | `DEPLOY_BASE_URL` | `http://apps.localhost:3452`. Each published app has a name below it |
-| `INSTALL` | `chatkiln`. Tells two installs on one Docker host apart |
+| `INSTALL` | `chatkiln`, and a name of its own from the setup. Tells two installs on one Docker host apart |
 | `SANDBOX_NETWORK_POOL`, `DEPLOY_NETWORK_POOL` | `10.213.0.0/16`, `10.214.0.0/16`. Private ranges that nothing else on the host uses |
 
 ## Your own domain

@@ -1,6 +1,16 @@
 # chatkiln
 
-The TypeScript client for [chatkiln](https://github.com/anbturki/chatkiln), a self-hosted server on which you make, change and publish web apps by chat.
+The setup command and the TypeScript client for [chatkiln](https://github.com/anbturki/chatkiln), a self-hosted server on which you make, change and publish web apps by chat.
+
+Install the server with Docker. It asks for what it needs, and ends with the address and where the password is:
+
+```sh
+npx chatkiln@next setup
+```
+
+`npx chatkiln@next start`, `npx chatkiln@next stop` and `npx chatkiln@next uninstall` take the folder it made.
+
+## Client
 
 ```sh
 npm install chatkiln@next

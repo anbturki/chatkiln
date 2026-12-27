@@ -17,31 +17,37 @@ Make a web app by chat, on your own server. Say what you want, watch it appear b
 
 ## Quickstart
 
-You need Docker Engine 28 or later with Compose, about 6 GB of free memory and 4 GB of disk. No account and no key: until you name a model, a fixed script answers instead of one.
-
-From this folder, write your keys. The script also looks for [gVisor](https://gvisor.dev). If your Docker has none, it says so and picks plain containers.
+You need Docker Engine 28 or later with Compose, Node.js 22 or later for the command, about 6 GB of free memory and 4 GB of disk. No account and no key: until you name a model, a fixed script answers instead of one.
 
 ```bash
-sh scripts/setup.sh
+npx chatkiln@next setup
 ```
 
-Start it. The first time takes a few minutes, while the images are built.
+It asks for a folder, a port, where you will open it and which model to use, and Enter takes the default of each. If your Docker has [gVisor](https://gvisor.dev) it uses that. If not, it says so and takes plain containers. Then it downloads the images, starts them, waits until all parts are healthy, and shows the address and where the password is.
+
+It writes nothing until the last answer, and never into a folder that has files. The keys it makes are in `.env` in that folder, which only you can read and git ignores. With `--yes` it asks nothing and takes the defaults. `npx chatkiln@next setup --help` lists a flag for each answer. A JSON file can hold them too. For example:
 
 ```bash
-docker compose up -d --build --wait
+npx chatkiln@next setup my-builder --yes --port 3460
 ```
 
-Show the password, and sign in at <http://chatkiln.localhost:3450>. Chrome, Edge and Firefox find names below `localhost` by themselves.
+Show the password, and sign in at the address, <http://chatkiln.localhost:3450> unless you changed the port. Chrome, Edge and Firefox find names below `localhost` by themselves.
 
 ```bash
-grep BUILDER_PASSWORD .env
+grep BUILDER_PASSWORD chatkiln/.env
 ```
 
 Ask for anything: the script always makes the same task list. Then ask for `heading: My day`, see the preview change, and press Publish.
 
 ## Use a real model
 
-Open `.env`, empty `COMPOSE_PROFILES` and fill in the lines below it:
+The setup asks for one, and asks the provider whether it takes your key: it looks the model up, which costs nothing. A script gives the key in `MODEL_PROVIDER_KEY` or in a file, never in a flag:
+
+```bash
+npx chatkiln@next setup --yes --provider anthropic --model the-name-your-provider-uses --model-key-file key.txt
+```
+
+To change it later, open `.env` in the folder, empty `COMPOSE_PROFILES` and fill in the lines below it:
 
 ```sh
 COMPOSE_PROFILES=
@@ -52,7 +58,7 @@ MODEL_MONTHLY_USD=20
 ```
 
 ```bash
-docker compose up -d --wait
+npx chatkiln@next start chatkiln
 ```
 
 Take a model that is good at code and at calling tools. The spending limit needs a price the gateway knows, so it works with current models of Anthropic and OpenAI, and other models are refused while a limit is set. One request can make many calls: [docs/configuration.md](docs/configuration.md#limits) has a limit for each.
@@ -68,7 +74,7 @@ COMPOSE_FILE=compose.yaml:compose.database.yaml
 ```
 
 ```bash
-docker compose up -d --wait
+npx chatkiln@next start chatkiln
 ```
 
 The Publish button then shows all of the SQL, what a trial run of it changed, and warnings. Nothing is kept until you approve it, and the model cannot do it for you. **Read the SQL**: the warnings are hints, and the trial runs on a copy without your rows, so it cannot tell which rows would be lost. A function or view that an earlier change made can do more than its name says, and calling it gives no warning: look at the change that made it. The trial itself runs on the same Postgres before you approve, for at most three minutes, and is rolled back. A hostile one could fill that Postgres's disk while it runs. A published app signs in as a role that reads and writes rows and cannot change tables.
@@ -120,27 +126,21 @@ Model-written code is code you do not trust fully: what a model reads can mislea
 ## Running it
 
 - To use it from other machines you need two names and a proxy with certificates in front: [docs/configuration.md](docs/configuration.md#your-own-domain).
-- To run the published images instead of building, for amd64 or arm64:
-
-  ```sh
-  VERSION=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' client/package.json)
-  echo "BUILDER_IMAGE=ghcr.io/anbturki/chatkiln:$VERSION" >> .env
-  echo "STARTER_IMAGE=ghcr.io/anbturki/chatkiln-starter:$VERSION" >> .env
-  docker compose pull
-  docker compose up -d --no-build --wait
-  ```
-
+- The setup runs the published images, for amd64 and arm64. `BUILDER_IMAGE` and `STARTER_IMAGE` in `.env` name their version.
+- After a change in `.env`, run `npx chatkiln@next start` with the folder. It keeps variables in your shell from replacing those in `.env`, which `docker compose up` does not.
 - Back up the volume `data`, which has the chats and every version, and `.env`, apart from each other.
 - Every setting is in [docs/configuration.md](docs/configuration.md), every call in [docs/http.md](docs/http.md).
 
-This removes everything, with all apps and their data. The first line takes away the containers that Compose does not know about.
+Stop it, published apps too, and keep all data. `npx chatkiln@next start chatkiln` starts it again.
 
 ```bash
-sh scripts/remove-apps.sh
+npx chatkiln@next stop chatkiln
 ```
 
+This removes everything it made, with all apps and their data. It asks first; `--yes` does not.
+
 ```bash
-docker compose down -v
+npx chatkiln@next uninstall chatkiln
 ```
 
 ## Client
@@ -181,6 +181,26 @@ bun install
 
 ```bash
 bun run lint && bun run typecheck && bun run build:web
+```
+
+Run it from this folder, with images built from the source. The script writes the keys to `.env`:
+
+```bash
+sh scripts/setup.sh
+```
+
+```bash
+docker compose up -d --build --wait
+```
+
+Remove that again. The first line takes away the containers that Compose does not know about.
+
+```bash
+sh scripts/remove-apps.sh
+```
+
+```bash
+docker compose down -v
 ```
 
 This starts its own stack on ports 3455 to 3457, runs the end-to-end tests with the scripted model and removes it:
